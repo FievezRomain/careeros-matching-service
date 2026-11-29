@@ -2,7 +2,7 @@ from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Query, Request, Security
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Security
 
 from careeros_matching.application.extraction import (
     ExtractionResponseInvalid,
@@ -26,8 +26,14 @@ Offset = Annotated[int, Query(ge=0)]
 
 
 def mount_recommendations(
-    app: FastAPI, authenticate: Callable[..., Actor], service: Recommendations | None
+    app: FastAPI,
+    authenticate: Callable[..., Actor],
+    service: Recommendations | None,
+    *,
+    unavailable_response: dict[str, object],
 ) -> None:
+    router = APIRouter(responses={503: unavailable_response})
+
     def invoke[T](action: Callable[[Recommendations], T]) -> T:
         if service is None:
             raise HTTPException(503, "RECOMMENDATIONS_UNAVAILABLE")
@@ -46,7 +52,7 @@ def mount_recommendations(
         except ExtractionUnavailable:
             raise HTTPException(503) from None
 
-    @app.post("/v1/internal/recommendation-updates", response_model=UpdateResult)
+    @router.post("/v1/internal/recommendation-updates", response_model=UpdateResult)
     def update(
         event: ProjectionUpdate,
         request: Request,
@@ -56,7 +62,7 @@ def mount_recommendations(
             raise HTTPException(422)
         return invoke(lambda handler: handler.apply(actor, event, request.state.correlation_id))
 
-    @app.post("/v1/internal/recommendation-corrections", response_model=UpdateResult)
+    @router.post("/v1/internal/recommendation-corrections", response_model=UpdateResult)
     def correct(
         event: ProjectionUpdate,
         request: Request,
@@ -68,7 +74,7 @@ def mount_recommendations(
             raise HTTPException(422)
         return invoke(lambda handler: handler.apply(actor, event, request.state.correlation_id))
 
-    @app.get("/v1/recommendations", response_model=RecommendationPage)
+    @router.get("/v1/recommendations", response_model=RecommendationPage)
     def listing(
         actor: Annotated[Actor, Security(authenticate, scopes=["matching:recommendations:read"])],
         limit: Limit = 50,
@@ -76,21 +82,21 @@ def mount_recommendations(
     ) -> RecommendationPage:
         return invoke(lambda handler: handler.listing(actor, limit, offset))
 
-    @app.get("/v1/recommendations/{group_id}", response_model=Recommendation)
+    @router.get("/v1/recommendations/{group_id}", response_model=Recommendation)
     def detail(
         group_id: UUID,
         actor: Annotated[Actor, Security(authenticate, scopes=["matching:recommendations:read"])],
     ) -> Recommendation:
         return invoke(lambda handler: handler.detail(actor, group_id))
 
-    @app.get("/v1/recommendations/{group_id}/extraction", response_model=ExtractionResult)
+    @router.get("/v1/recommendations/{group_id}/extraction", response_model=ExtractionResult)
     def extraction(
         group_id: UUID,
         actor: Annotated[Actor, Security(authenticate, scopes=["matching:recommendations:read"])],
     ) -> ExtractionResult:
         return invoke(lambda handler: handler.extraction_evidence(actor, group_id))
 
-    @app.get("/v1/recommendations/{group_id}/history", response_model=RecommendationPage)
+    @router.get("/v1/recommendations/{group_id}/history", response_model=RecommendationPage)
     def history(
         group_id: UUID,
         actor: Annotated[Actor, Security(authenticate, scopes=["matching:recommendations:read"])],
@@ -99,7 +105,7 @@ def mount_recommendations(
     ) -> RecommendationPage:
         return invoke(lambda handler: handler.history(actor, group_id, limit, offset))
 
-    @app.get("/v1/internal/recommendation-events", response_model=EventPage)
+    @router.get("/v1/internal/recommendation-events", response_model=EventPage)
     def events(
         actor: Annotated[
             Actor, Security(authenticate, scopes=["matching:recommendations:deliver"])
@@ -108,3 +114,5 @@ def mount_recommendations(
         offset: Offset = 0,
     ) -> EventPage:
         return invoke(lambda handler: handler.events(actor, limit, offset))
+
+    app.include_router(router)

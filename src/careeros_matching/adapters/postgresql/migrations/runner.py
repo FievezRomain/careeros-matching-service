@@ -97,7 +97,7 @@ def main() -> int:
     url = MigrationSettings().matching_database_url.get_secret_value()
     if not url.startswith("postgresql+psycopg://"):
         raise ValueError("MATCHING_DATABASE_URL must use PostgreSQL psycopg")
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         migrations = SqlMigrations(engine)
         if args.operation == "upgrade":
