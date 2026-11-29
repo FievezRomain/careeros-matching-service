@@ -34,6 +34,19 @@ cache-dir = ".pytest_cache/ruff"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+extend-select = ["TID251"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/careeros_matching/adapters/postgresql/engine.py" = ["TID251"]
+"tests/**" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"sqlalchemy.create_engine".msg = "Use the service persistence engine factory."
+"sqlalchemy.engine.create_engine".msg = "Use the service persistence engine factory."
+"sqlalchemy.engine.create.create_engine".msg = "Use the service persistence engine factory."
+"sqlalchemy.engine_from_config".msg = "Use the service persistence engine factory."
+"sqlalchemy.engine.engine_from_config".msg = "Use the service persistence engine factory."
+"sqlalchemy.engine.create.engine_from_config".msg = "Use the service persistence engine factory."
 
 [tool.careeros.quality]
 package = "src/careeros_matching"

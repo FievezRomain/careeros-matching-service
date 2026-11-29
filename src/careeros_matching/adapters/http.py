@@ -16,11 +16,11 @@ from fastapi.security import OpenIdConnect
 from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
 
 from careeros_matching.adapters.gateway import HttpRequirementGateway
+from careeros_matching.adapters.postgresql.engine import create_database_engine
 from careeros_matching.adapters.postgresql.migrations.runner import SqlMigrations
 from careeros_matching.adapters.postgresql.store import SqlRecommendationStore
 from careeros_matching.adapters.recommendations import mount_recommendations
@@ -162,11 +162,7 @@ def create_app(
     extraction = ExtractRequirements(extractor)
     engine = None
     if recommendation_store is None and config.matching_database_url is not None:
-        engine = create_engine(
-            config.matching_database_url.get_secret_value(),
-            pool_pre_ping=True,
-            hide_parameters=True,
-        )
+        engine = create_database_engine(config.matching_database_url.get_secret_value())
         recommendation_store, migration_runner = (
             SqlRecommendationStore(engine),
             SqlMigrations(engine),
