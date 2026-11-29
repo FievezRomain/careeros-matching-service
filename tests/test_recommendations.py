@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -7,10 +8,11 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, make_url
+from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.exc import OperationalError
 
 from careeros_matching.adapters.http import Settings, create_app
+from careeros_matching.adapters.postgresql.engine import create_database_engine
 from careeros_matching.adapters.postgresql.migrations.runner import SqlMigrations
 from careeros_matching.adapters.postgresql.store import SqlRecommendationStore
 from careeros_matching.application.scoring import Actor
@@ -31,6 +33,24 @@ def engine(request: pytest.FixtureRequest, tmp_path: object) -> Iterator[Engine]
         yield instance
     finally:
         instance.dispose()
+
+
+def test_engine_omits_bind_values_from_sql_logs(caplog: pytest.LogCaptureFixture) -> None:
+    marker = "synthetic-private-value"
+    engine = create_database_engine("sqlite+pysqlite:///:memory:")
+    try:
+        with (
+            caplog.at_level(logging.INFO, logger="sqlalchemy.engine"),
+            engine.connect() as connection,
+        ):
+            assert (
+                connection.execute(text("SELECT :value"), {"value": marker}).scalar_one() == marker
+            )
+
+        assert "SELECT ?" in caplog.text
+        assert marker not in caplog.text
+    finally:
+        engine.dispose()
 
 
 def test_migration_head_upgrade_replay_and_downgrade(engine: Engine) -> None:

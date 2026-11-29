@@ -13,11 +13,12 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
-    create_engine,
     inspect,
     select,
     text,
 )
+
+from careeros_matching.adapters.postgresql.engine import create_database_engine
 
 HEAD = "0001_recommendations"
 ledger = Table("matching_schema", MetaData(), Column("revision", String(80), primary_key=True))
@@ -97,7 +98,7 @@ def main() -> int:
     url = MigrationSettings().matching_database_url.get_secret_value()
     if not url.startswith("postgresql+psycopg://"):
         raise ValueError("MATCHING_DATABASE_URL must use PostgreSQL psycopg")
-    engine = create_engine(url, hide_parameters=True)
+    engine = create_database_engine(url)
     try:
         migrations = SqlMigrations(engine)
         if args.operation == "upgrade":
