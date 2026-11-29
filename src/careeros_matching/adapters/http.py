@@ -17,6 +17,7 @@ from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
 
 from careeros_matching.adapters.gateway import HttpRequirementGateway
@@ -161,7 +162,11 @@ def create_app(
     extraction = ExtractRequirements(extractor)
     engine = None
     if recommendation_store is None and config.matching_database_url is not None:
-        engine = create_engine(config.matching_database_url.get_secret_value(), pool_pre_ping=True)
+        engine = create_engine(
+            config.matching_database_url.get_secret_value(),
+            pool_pre_ping=True,
+            hide_parameters=True,
+        )
         recommendation_store, migration_runner = (
             SqlRecommendationStore(engine),
             SqlMigrations(engine),
@@ -181,6 +186,8 @@ def create_app(
             if startup is not None:
                 startup.execute()
             yield
+        except SQLAlchemyError:
+            raise RuntimeError("Persistence startup failed.") from None
         finally:
             if upstream_client is not None:
                 upstream_client.close()
@@ -213,12 +220,24 @@ def create_app(
 
     @app.exception_handler(HTTPException)
     @app.exception_handler(RequestValidationError)
+    @app.exception_handler(SQLAlchemyError)
     async def problem(request: Request, error: Exception) -> JSONResponse:
         status = error.status_code if isinstance(error, HTTPException) else 422
         code, detail = _PROBLEMS.get(
             status, ("REQUEST_FAILED", "The request could not be completed.")
         )
-        if isinstance(error, HTTPException) and error.detail == "RECOMMENDATIONS_UNAVAILABLE":
+        if isinstance(error, SQLAlchemyError):
+            status = 503
+            code, detail = "PERSISTENCE_UNAVAILABLE", "The data store is temporarily unavailable."
+            logger.warning(
+                json.dumps(
+                    {
+                        "event": "persistence_failure",
+                        "correlation_id": str(request.state.correlation_id),
+                    }
+                )
+            )
+        elif isinstance(error, HTTPException) and error.detail == "RECOMMENDATIONS_UNAVAILABLE":
             code, detail = "RECOMMENDATIONS_UNAVAILABLE", "Recommendation storage is unavailable."
         payload = Problem(
             type=f"urn:careeros:problem:{code.lower()}",
@@ -301,5 +320,17 @@ def create_app(
         except ExtractionUnavailable:
             raise HTTPException(503) from None
 
-    mount_recommendations(app, authenticate, recommendations)
+    mount_recommendations(
+        app,
+        authenticate,
+        recommendations,
+        unavailable_response={
+            "description": "Recommendation storage or extraction is temporarily unavailable.",
+            "content": {
+                "application/problem+json": {
+                    "schema": Problem.model_json_schema(mode="serialization")
+                }
+            },
+        },
+    )
     return app
