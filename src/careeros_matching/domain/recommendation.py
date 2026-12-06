@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 from typing import Literal
 from uuid import UUID
@@ -36,6 +37,7 @@ Reason = Literal[
 
 CadenceUnit = Literal["remote_days_per_week", "onsite_days_per_month"]
 CadenceFit = Literal["matches", "differs", "unknown"]
+DirectionAlignment = Literal["evidenced", "unknown"]
 
 
 class Cadence(Contract):
@@ -62,6 +64,9 @@ class Criteria(Contract):
     threshold: int = Field(strict=True, ge=0, le=100)
     active: bool = True
     target_roles: tuple[Key, ...] = Field(default=(), max_length=20)
+    direction_role_families: tuple[Key, ...] = Field(
+        default=(), max_length=10, exclude_if=lambda value: not value
+    )
     locations: tuple[Key, ...] = Field(default=(), max_length=20)
     remote_policy: Literal["any", "remote", "hybrid", "onsite"] = "any"
     contract_types: tuple[Key, ...] = Field(default=(), max_length=20)
@@ -122,6 +127,20 @@ class Recommendation(Contract):
     hybrid_cadence_fit: CadenceFit | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    direction_alignment: DirectionAlignment | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+def direction_alignment(criteria: Criteria, title: str) -> DirectionAlignment | None:
+    if not criteria.direction_role_families:
+        return None
+    title_words = set(re.findall(r"[^\W_]+(?:[+#]+)?", normalize_key(title)))
+    for role in criteria.direction_role_families:
+        terms = set(re.findall(r"[^\W_]+(?:[+#]+)?", normalize_key(role)))
+        if terms and terms.issubset(title_words):
+            return "evidenced"
+    return "unknown"
 
 
 def cadence_fit(criteria: Criteria, offer: Job) -> CadenceFit | None:
