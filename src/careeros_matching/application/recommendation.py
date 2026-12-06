@@ -39,6 +39,7 @@ from careeros_matching.domain.scoring import (
     Owner,
     ProfileSnapshot,
     explicit_threshold,
+    normalize_key,
 )
 
 
@@ -397,8 +398,17 @@ class Recommendations:
             raise Denied
         with self._store.transaction(actor) as tx:
             items = [item for item in tx.all(Recommendation) if item.state != "inactive"]
+            profile = tx.get(ProfileProjection, "current")
+        role_hints = (
+            {normalize_key(term) for term in profile.criteria.target_roles} if profile else set()
+        )
         items.sort(
-            key=lambda item: (item.state != "active", -(item.match.score or 0), item.group_id)
+            key=lambda item: (
+                item.state != "active",
+                -(item.match.score or 0),
+                normalize_key(item.title) not in role_hints,
+                item.group_id,
+            )
         )
         return RecommendationPage(items=tuple(items[offset : offset + limit]))
 

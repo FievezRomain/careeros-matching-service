@@ -4,6 +4,10 @@
 
 Explainable matching between verified profiles and normalized job opportunities.
 
+Recommendation eligibility uses opportunity evidence and explicit constraints.
+An exact normalized role hint breaks ties within the same recommendation state
+and compatibility score. Explicit exclusions are applied independently.
+
 ## Data ownership
 
 Match runs, feature explanations and versioned scores.
