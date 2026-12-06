@@ -99,7 +99,6 @@ def decision(
     if any(normalize_key(term) in (title, employer) for term in criteria.exclusions):
         return "inactive", "excluded"
     filters = (
-        (criteria.target_roles, offer.title),
         (criteria.locations, offer.location),
         (criteria.contract_types, offer.contract_type),
         (() if criteria.remote_policy == "any" else (criteria.remote_policy,), offer.work_mode),
