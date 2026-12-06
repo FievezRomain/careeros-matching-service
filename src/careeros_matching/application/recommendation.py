@@ -31,6 +31,7 @@ from careeros_matching.domain.recommendation import (
     Recommendation,
     cadence_fit,
     decision,
+    direction_alignment,
 )
 from careeros_matching.domain.scoring import (
     QUALIFICATION_POLICY,
@@ -376,6 +377,10 @@ class Recommendations:
             updated_at=recorded_at,
             match=match,
             hybrid_cadence_fit=cadence_fit(profile.criteria, job.job),
+            direction_alignment=direction_alignment(
+                profile.criteria,
+                job.job.title if job.job.opportunity.source_access == "full_text" else "",
+            ),
         )
         tx.save(str(group_id), record)
         evidence_id = uuid5(recommendation_id, str(event.event_id))
