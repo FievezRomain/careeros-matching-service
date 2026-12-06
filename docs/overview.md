@@ -8,6 +8,12 @@ Recommendation eligibility uses opportunity evidence and explicit constraints.
 An exact normalized role hint breaks ties within the same recommendation state
 and compatibility score. Explicit exclusions are applied independently.
 
+For hybrid searches, a comparable stated cadence is checked against the minimum
+weekly remote days or maximum monthly on-site days. A known mismatch with a
+required cadence makes the offer ineligible. Preferred cadence affects ordering
+at equal scores, and the listing exposes unknown cadence when a comparison
+cannot be made. Offer cadence evidence must quote the submitted source text.
+
 ## Data ownership
 
 Match runs, feature explanations and versioned scores.

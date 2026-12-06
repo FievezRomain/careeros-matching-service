@@ -29,6 +29,7 @@ from careeros_matching.domain.recommendation import (
     JobProjection,
     ProfileProjection,
     Recommendation,
+    cadence_fit,
     decision,
 )
 from careeros_matching.domain.scoring import (
@@ -280,6 +281,11 @@ class Recommendations:
             item.statement not in source.job_text for item in offer.requirements
         ):
             raise ProjectionInvalid
+        if event.job.hybrid_cadences and (
+            source is None
+            or any(item.statement not in source.job_text for item in event.job.hybrid_cadences)
+        ):
+            raise ProjectionInvalid
 
     def _cache_extraction(
         self,
@@ -369,6 +375,7 @@ class Recommendations:
             reason=reason,
             updated_at=recorded_at,
             match=match,
+            hybrid_cadence_fit=cadence_fit(profile.criteria, job.job),
         )
         tx.save(str(group_id), record)
         evidence_id = uuid5(recommendation_id, str(event.event_id))
@@ -406,6 +413,7 @@ class Recommendations:
             key=lambda item: (
                 item.state != "active",
                 -(item.match.score or 0),
+                item.hybrid_cadence_fit != "matches",
                 normalize_key(item.title) not in role_hints,
                 item.group_id,
             )
