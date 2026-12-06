@@ -2,7 +2,7 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, model_validator
 
 from careeros_matching.domain.scoring import (
     Contract,
@@ -26,11 +26,35 @@ Reason = Literal[
     "excluded",
     "criteria_mismatch",
     "criteria_unknown",
+    "hybrid_cadence_mismatch",
     "hard_conflict",
     "insufficient_evidence",
     "external_to_verify",
     "below_threshold",
 ]
+
+
+CadenceUnit = Literal["remote_days_per_week", "onsite_days_per_month"]
+CadenceFit = Literal["matches", "differs", "unknown"]
+
+
+class Cadence(Contract):
+    unit: CadenceUnit
+    days: int = Field(strict=True, ge=0, le=31)
+
+    @model_validator(mode="after")
+    def limit_weekly_days(self) -> Cadence:
+        if self.unit == "remote_days_per_week" and self.days > 7:
+            raise ValueError("weekly remote cadence cannot exceed seven days")
+        return self
+
+
+class CadencePreference(Cadence):
+    strength: Literal["preferred", "required"]
+
+
+class CadenceEvidence(Cadence):
+    statement: str = Field(min_length=1, max_length=200)
 
 
 class Criteria(Contract):
@@ -42,6 +66,15 @@ class Criteria(Contract):
     remote_policy: Literal["any", "remote", "hybrid", "onsite"] = "any"
     contract_types: tuple[Key, ...] = Field(default=(), max_length=20)
     exclusions: tuple[Key, ...] = Field(default=(), max_length=30)
+    hybrid_cadence: CadencePreference | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def cadence_requires_hybrid(self) -> Criteria:
+        if self.hybrid_cadence is not None and self.remote_policy != "hybrid":
+            raise ValueError("hybridCadence requires the hybrid work preference")
+        return self
 
 
 class Job(Contract):
@@ -53,6 +86,9 @@ class Job(Contract):
     location: Key | None = None
     work_mode: Literal["remote", "hybrid", "onsite"] | None = None
     contract_type: Key | None = None
+    hybrid_cadences: tuple[CadenceEvidence, ...] = Field(
+        default=(), max_length=2, exclude_if=lambda value: not value
+    )
 
 
 class ProfileProjection(Contract):
@@ -83,6 +119,25 @@ class Recommendation(Contract):
     reason: Reason
     updated_at: AwareDatetime
     match: MatchResult
+    hybrid_cadence_fit: CadenceFit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+def cadence_fit(criteria: Criteria, offer: Job) -> CadenceFit | None:
+    preference = criteria.hybrid_cadence
+    if preference is None:
+        return None
+    observed = {value.days for value in offer.hybrid_cadences if value.unit == preference.unit}
+    if len(observed) != 1:
+        return "unknown"
+    days = observed.pop()
+    matches = (
+        days >= preference.days
+        if preference.unit == "remote_days_per_week"
+        else days <= preference.days
+    )
+    return "matches" if matches else "differs"
 
 
 def decision(
@@ -112,6 +167,12 @@ def decision(
         return "inactive", "criteria_mismatch"
     if offer.opportunity.source_access == "external_to_verify":
         return "unassessed", "external_to_verify"
+    if (
+        criteria.hybrid_cadence is not None
+        and criteria.hybrid_cadence.strength == "required"
+        and cadence_fit(criteria, offer) == "differs"
+    ):
+        return "inactive", "hybrid_cadence_mismatch"
     if any(allowed and value is None for allowed, value in filters):
         return "unassessed", "criteria_unknown"
     if result.hard_conflicts:
